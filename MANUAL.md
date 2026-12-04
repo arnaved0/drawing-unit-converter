@@ -1,6 +1,6 @@
 # Drawing Unit Converter: how to use it
 
-Open the tool at **https://arnaved0.github.io/drawing-unit-converter/**. It runs in your browser: your files are not uploaded. (The only exception: when you press **Translate**, the text in that one box is sent to Google Translate.)
+Open the tool at **https://arnaved0.github.io/drawing-unit-converter/**.
 
 ## 1. Open a drawing
 Click **Open drawing…**, or drag a file onto the page.
