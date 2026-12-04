@@ -1,6 +1,6 @@
 # Drawing Unit Converter: how to use it
 
-Open the tool at **https://arnaved0.github.io/drawing-unit-converter/**. It runs in your browser: your files are not uploaded. (The only exception: when you press **Translate**, the text in that one box is sent to Google Translate.)
+Open the tool at **https://arnaved0.github.io/drawing-unit-converter/**.
 
 ## 1. Open a drawing
 Click **Open drawing…**, or drag a file onto the page.
@@ -25,10 +25,10 @@ Every dimension found is highlighted in blue and listed under **Dimensions**.
 
 Tolerances are converted with their value (31.75(-0.05,+0.00) becomes 1.250 in(-0.002,+0.000)), and so are ranges (162.0-165.0mm), hole depths and labelled lengths like C-Z or OAL. Single digits on a scanned drawing (balloons, counts) are left alone.
 
-Converted values turn green. They are placed neatly for you: when a new value is longer than the old one, it is moved a little or made slightly smaller so it does not run into lines, arrows or other text. (You can turn this off in **Settings**. A value you move or resize yourself is never moved again.)
+Converted values turn green.
 
 ## 4. Fix anything that was missed
-Click **+ Add box**, then drag a box around the value or text. The tool reads what is inside (any language, including Chinese and Japanese) and shows it to you. Correct it if needed, then choose:
+Click **+ Add box**, then drag a box around the value or text. The tool reads what is inside (any language) and shows it to you. Correct it if needed, then choose:
 
 - **Convert values**: converts the numbers in the box.
 - **Translate**: translates the text. Pick the language, check the translation, then press **Write translation** to put it on the drawing.
@@ -59,4 +59,4 @@ Use the buttons at the top right:
 | Move around | Drag with the right mouse button |
 | Stop adding boxes | Esc |
 
-**Always check the converted values against the original drawing before you use them.** Text read by scanning can be misread.
+
