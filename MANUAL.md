@@ -23,10 +23,10 @@ Every dimension found is highlighted in blue and listed under **Dimensions**.
 - **Click a dimension** (on the drawing or in the list) to convert it. Click it again to undo.
 - **Convert all** converts everything; **Reset all** undoes everything.
 
-Converted values turn green. They are placed neatly for you: when a new value is longer than the old one, it is moved a little or made slightly smaller so it does not run into lines, arrows or other text. (You can turn this off in **Settings**. A value you move or resize yourself is never moved again.)
+Converted values turn green.
 
 ## 4. Fix anything that was missed
-Click **+ Add box**, then drag a box around the value or text. The tool reads what is inside (any language, including Chinese and Japanese) and shows it to you. Correct it if needed, then choose:
+Click **+ Add box**, then drag a box around the value or text. The tool reads what is inside (any language) and shows it to you. Correct it if needed, then choose:
 
 - **Convert values**: converts the numbers in the box.
 - **Translate**: translates the text. Pick the language, check the translation, then press **Write translation** to put it on the drawing.
@@ -57,4 +57,4 @@ Use the buttons at the top right:
 | Move around | Drag with the right mouse button |
 | Stop adding boxes | Esc |
 
-**Always check the converted values against the original drawing before you use them.** Text read by scanning can be misread.
+
