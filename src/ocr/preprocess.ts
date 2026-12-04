@@ -53,8 +53,37 @@ export function normaliseOcrText(s: string): string | null {
     // a label read together with the value below it: "C-Z11.2mm" -> "C-Z 11.2mm"
     // (not R25, D12, M6 or 100x50, where the letter belongs to the value)
     .replace(/(?<=[A-CE-LN-QS-WYZa-ce-ln-qs-wyz])(?=\d+(?:\.\d+)?\s?(?:mm|cm|in)\b)/g, ' ')
+    .replace(/(?<=(?:C|H|U)-Z)(?=\d)/g, ' ')
     .trim();
-  return WIN_ANSI.test(t) ? t : null;
+  return WIN_ANSI.test(t) ? fixNumbers(t) : null;
+}
+
+/**
+ * Misreadings the recogniser makes in numbers on drawings (found by running
+ * it over a few hundred real ones):
+ * - "9. 98mm" (a gap after the point)            -> "9.98mm"
+ * - "+0. Ø0", "37.Ø" (a 0 read as Ø in a number) -> "+0.00", "37.0"
+ * - "0107.9", "033.3" (a Ø read as 0)            -> "Ø107.9", "Ø33.3"
+ * - "ØØ31.8"                                     -> "Ø31.8"
+ * - "203.2mn", "1625.6mmmm"                      -> "203.2mm", "1625.6mm"
+ * - "-892.2-", "968.1-" (the dimension line's ends) -> "892.2", "968.1"
+ * - "23.91.6mm" (two values side by side)        -> "23.9 1.6mm"
+ */
+export function fixNumbers(t: string): string {
+  let s = t
+    .replace(/(?<=\d\.\s?\d*)\u00d8/g, '0')
+    .replace(/(?<=\d\.)\s(?=\d)/g, '')
+    .replace(/(?<=\d)\u00d8(?=\d)/g, '0')
+    .replace(/\u00d8{2,}/g, '\u00d8')
+    .replace(/(?<=\u00d8\s?)0(?=\d)/g, '')
+    .replace(/(?<![\w.\-#/\u00d8])0(?=[1-9]\d*\.\d)/g, '\u00d8')
+    .replace(/(?<=\d\s?)mn\b/g, 'mm')
+    .replace(/(?<=\d\s?)m{3,}\b/g, 'mm')
+    .replace(/(?<![\d.])(\d+\.\d)(\d+\.\d+)(?![\d.])/g, '$1 $2');
+  // a value alone between the ends of its dimension line
+  const bare = /^[-\u2014\u2013_]+\s?(\d{2,}(?:\.\d+)?\s?(?:mm)?)[-\u2014\u2013_]*$|^(\d{2,}(?:\.\d+)?\s?(?:mm)?)[-\u2014\u2013_]+$/.exec(s);
+  if (bare) s = bare[1] ?? bare[2];
+  return s;
 }
 
 /** A character drawn about a full em wide (Chinese, Japanese, Korean, full-width forms). */

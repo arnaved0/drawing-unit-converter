@@ -32,6 +32,8 @@ export interface LengthToken {
   compound?: boolean;
   /** The custom unit's suffix written after the value ("12 u"); unit is then null. */
   suffix?: string;
+  /** A tolerance ("(-0.05,+0.00)", "±0.5", "50.80-0.02"): its sign stays in the text, 0 is allowed. */
+  tolerance?: boolean;
 }
 
 export interface Dimension extends LengthToken {
@@ -112,8 +114,9 @@ const DEGREE_RE = /^\s?(\u00b0|\u00ba|%%d|deg\b)/i;
  * What may remain around the numbers of a text that is "just a dimension".
  * Diameter signs: Ø, ⌀, ∅, φ, Φ, ø and AutoCAD's %%c; after one, a fit class ("Ø30 H7").
  */
+const LABEL_WORD = /^(?:OAL|riser|length|lg|thk|thickness|width|height|depth|pitch|gap|spacing|OD|ID|strip|spacer)$/i;
 const STANDALONE_RE =
-  /^(?:\s|S?R\b|S?R(?=\s|=|$)|\u00d8|\u00f8|\u2300|\u2205|\u03c6|\u03a6|%%c|DIA\.?|D(?=\s|=|:)|=|:|\uff1a|\(|\)|\[|\]|<|>|\u2264|\u2265|\u00b1|~|\u2248|[X\u00d7]\s?\d+|\d+\s?[X\u00d7]|\d+\s?PL(?:CS)?\.?|TYP\.?|REF\.?|MAX\.?|MIN\.?|THRU|EQ\.?\s?SP\.?|DEEP|(?<=[\u00d8\u2300\u2205\u03c6\u03a6]\s?\d*\s?)[A-HJKMNP-Za-hjkmnp-z]{1,2}\d{1,2}(?:\/[A-HJKMNP-Za-hjkmnp-z]{1,2}\d{1,2})?)*$/i;
+  /^(?:\s|S?R\b|S?R(?=\s|=|$)|\u00d8|\u00f8|\u2300|\u2205|\u03c6|\u03a6|%%c|DIA\.?|D(?=\s|=|:)|=|:|\uff1a|\(|\)|\[|\]|<|>|\u2264|\u2265|\u00b1|~|\u2248|[X\u00d7]\s?\d+|\d+\s?[X\u00d7]|\d+\s?PL(?:CS)?\.?|TYP\.?|REF\.?|MAX\.?|MIN\.?|THRU|EQ\.?\s?SP\.?|DEEP|\.(?=\s*$)|(?<=[\u00d8\u2300\u2205\u03c6\u03a6]\s?\d*\s?)[A-HJKMNP-Za-hjkmnp-z]{1,2}\d{1,2}(?:\/[A-HJKMNP-Za-hjkmnp-z]{1,2}\d{1,2})?)*$/i;
 
 function kindFromPrefix(before: string): DimKind {
   const tail = before.slice(-8);
@@ -125,6 +128,8 @@ function kindFromPrefix(before: string): DimKind {
 interface Candidate extends LengthToken {
   /** false = only acceptable when the text is standalone or a DIMENSION. */
   hasUnit: boolean;
+  /** Its place says it is a length ("OAL 1625.6", "2×Ø7.9↧23.9", "4×11.1 Thr holes"). */
+  sure?: boolean;
 }
 
 /** A standard unit written as `suffix` ("mm", "in", '"'), or null for a suffix of the user's own. */
@@ -237,13 +242,24 @@ function scan(text: string, customSuffix?: string): Candidate[] {
     const prev2 = text[s - 2] ?? '';
     const before = text.slice(0, s);
     if (prev === '.' || prev === '#' || prev === '/' || text[e] === '/') continue;
-    if ((prev === '-' || prev === ':') && /[\d"'\u201d]/.test(prev2)) continue;
+    // the second value of "3-5", "12:30" (but "162.0-165.0mm" is a range of two lengths)
+    if ((prev === '-' || prev === ':' || prev === '~') && /[\d"'\u201d]/.test(prev2)) {
+      const first = /(\d+(?:\.\d+)?)\s?[-~]$/.exec(before);
+      const isRange = prev !== ':' && first && (prev === '~' || UNIT_RE.test(text.slice(e))) && parseFloat(m[0]) >= parseFloat(first[1]);
+      if (!isRange) continue;
+    }
+    let sure = false;
+    const decimal = m[0].includes('.');
     if (/[A-Za-z]/.test(prev)) {
       const word = /([A-Za-z]+)$/.exec(before)?.[1] ?? '';
-      if (/^[xX]$/.test(word)) {
+      // the depth of a hole or thread: "Ø7.9↧23.9" (OCR reads ↧ as v, V or T), "5/16-18UNC T16"
+      const depth = /(?:\d\.?|UN[CFE]F?)\s?[TVv]$/.test(before) && /[\u00d8\u2205\u2300\u00d7xX]|UN[CFE]/.test(before);
+      if (depth || (LABEL_WORD.test(word) && (decimal || UNIT_RE.test(text.slice(e)))) || (/^[LC]$/.test(word) && decimal && !/[A-Za-z]{2}$/.test(before))) {
+        sure = true;
+      } else if (/^[xX]$/.test(word)) {
         // "100x50" is a size (both lengths); "X8" is a count.
         if (!/\d\s?$/.test(before.slice(0, -1))) continue;
-      } else if (!/^(S?R|dia)$/i.test(word) && !/%%c$/i.test(before)) continue; // M6, PN12, REV3 ... (not %%c12, AutoCAD's Ø12)
+      } else if (!/(?:^|[xX])S?R$/.test(word) && !/^dia$/i.test(word) && !/%%c$/i.test(before)) continue; // M6, PN12, REV3 ... (not %%c12, AutoCAD's Ø12)
     }
     if (prev === '\u00d7' && !/\d\s?$/.test(before.slice(0, -1))) continue;
     let rest = text.slice(e);
@@ -269,9 +285,21 @@ function scan(text: string, customSuffix?: string): Candidate[] {
     if (unit === null && !suffix && /^\s?[xX\u00d7]\s?(?:[\u00d8\u00f8\u2300\u2205\u03c6\u03a6]|%%c|R\s?\d|M\d|\d+\s?\/\s?\d+\s?-\s?\d)/i.test(rest)) continue;
     // the custom suffix with a prefix ("3.5 kV" when the unit is V) is another unit
     if (!suffix && own && new RegExp(`^\\s?[A-Za-z\u00b5]{1,2}${escRe(customSuffix!.trim())}(?![A-Za-z])`, 'i').test(rest)) continue;
+    let borrowed = false;
     if (unit === null && !suffix) {
-      if (/^[A-Za-z%]/.test(rest) && !/^[xX\u00d7]\s?\d/.test(rest)) continue; // 120V, 304SS, 18UNF, 8X
-      if (/^\s?[-:/]\s?\d/.test(rest)) continue; // ranges, dates, ratios
+      // 120V, 304SS, 18UNF, 8X (but "11.1 Thr holes", "6.5 THRU")
+      if (/^[A-Za-z%]/.test(rest) && !/^[xX\u00d7]\s?\d/.test(rest) && !/^(?:thr|thru\b|deep\b|dp\b|typ\b|ref\b)/i.test(rest) && !(/^[TVv]\d/.test(rest) && /[\u00d8\u2205\u2300]\s?$/.test(before))) continue;
+      // a count in brackets after a value: "52mm(2)", "(15)"
+      if (prev === '(' && /^\)/.test(rest) && !m[0].includes('.')) continue;
+      const range = /^\s?[-~\u2013]\s?(\d+(?:\.\d+)?)\s?(mm|cm|in(?:ch(?:es)?)?\b|")/.exec(rest);
+      const tol = /^\s?-\s?(\d*\.\d+)/.exec(rest);
+      if (range && parseFloat(range[1]) >= parseFloat(m[0].replace(/\s/g, ''))) {
+        // "162.0-165.0mm", "3.0~3.2mm": a range; the first value takes the unit of the second
+        unit = UNIT_OF[range[2].replace(/^inch(es)?$/, 'in')] ?? null;
+        borrowed = true;
+      } else if (tol && parseFloat(tol[1]) < 0.25 * parseFloat(m[0].replace(/\s/g, ''))) {
+        // "50.80-0.02", "R19.1-1.50": a value and its tolerance (found below)
+      } else if (/^\s?[-:/]\s?\d/.test(rest)) continue; // ranges, dates, ratios
     } else {
       if (unit === 'in' && PIPE_THREAD_RE.test(rest)) continue; // 1.5"NPT
       if (unit === 'ft' && /^\s?-\s?\d/.test(rest)) continue; // 5'-3" compound values are not parsed
@@ -279,7 +307,22 @@ function scan(text: string, customSuffix?: string): Candidate[] {
     const value = parseFloat(m[0].replace(/\s/g, ''));
     // a length of 0 is never a dimension (usually a circle or "O" read as a digit)
     if (!Number.isFinite(value) || value === 0) continue;
-    out.push({ start: s, end, value, unit, spaced, kind: kindFromPrefix(before), hasUnit: unit !== null || !!suffix, ...(suffix ? { suffix } : {}) });
+    // the size of each of a count of features: "2×11.1", "4×Ø9.5"
+    if (decimal && /\d\s?[xX\u00d7]\s?(?:[\u00d8\u2205\u2300]|R)?\s?$/.test(before)) sure = true;
+    // ... and the depth after it, where OCR lost the depth sign: "2×Ø7.5 23.9"
+    if (decimal && /\d\s?[xX\u00d7]\s?[\u00d8\u2205\u2300]?\s?\d+\.\d*\s?[TVv]?\s$/.test(before)) sure = true;
+    out.push({ start: s, end, value, unit, spaced, kind: kindFromPrefix(before), hasUnit: unit !== null || !!suffix, ...(suffix ? { suffix } : {}), ...(borrowed ? { noLabel: true } : {}), ...(sure ? { sure } : {}) });
+  }
+  // tolerances: they replace any plain reading of the same digits
+  const tols = toleranceTokens(text);
+  for (const t of tols) {
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].start < t.end && t.start < out[i].end) out.splice(i, 1);
+    // without a unit of its own, a tolerance is in the unit of the value it belongs to
+    if (t.unit === null) {
+      const owner = [...out].reverse().find((c) => !c.tolerance && c.end <= t.start);
+      if (owner?.unit) t.unit = owner.unit;
+    }
+    out.push(t);
   }
   out.sort((a, b) => a.start - b.start);
   // "100x50mm": the first value of a size takes the unit of the second.
@@ -295,12 +338,75 @@ function scan(text: string, customSuffix?: string): Candidate[] {
   return out;
 }
 
+const TNUM = '(\\d+(?:\\.\\d+)?|\\.\\d+)';
+const TUNIT = '(?:\\s?(mm|cm|in\\b|"|\'\'))?';
+/** Two-sided, in brackets: "(-0.05,+0.00)", "(-0.05·+0.00)", "(+0.1/-0.2mm)" (the closing bracket may be missing). */
+const TOL_PAIR = new RegExp(`\\(\\s?([+\\-\u2212\u00b1])\\s?${TNUM}${TUNIT}\\s?[,\u00b7;/\\s]\\s?([+\\-\u2212])\\s?${TNUM}${TUNIT}\\s?\\)?`, 'g');
+/** Symmetric: "±0.5", "+-6.0", "+/-1.0". */
+const TOL_PM = new RegExp(`(\u00b1|\\+\\s?-|\\+\\s?/\\s?-)\\s?${TNUM}${TUNIT}`, 'g');
+/** One-sided, right after a value: "50.80-0.02", "Ø76.20-0.100", "R19.1-1.50". */
+const TOL_AFTER = new RegExp(`(\\d+(?:\\.\\d+)?)\\s?-\\s?(\\d*\\.\\d+)${TUNIT}`, 'g');
+/** A tolerance on a line of its own, stacked next to its value: "+1.50", "-0.10". */
+const TOL_ALONE = new RegExp(`^\\s*([+\\-\u2212])\\s?(\\d*\\.\\d+)${TUNIT}\\s*$`);
+
+function tolToken(text: string, at: number, num: string, unitStr: string | undefined): Candidate {
+  const start = text.indexOf(num, at);
+  let end = start + num.length;
+  let unit: LengthUnit | null = null;
+  let spaced = false;
+  if (unitStr) {
+    const u = text.slice(end).match(/^\s?/)![0];
+    spaced = u.length > 0;
+    end += u.length + unitStr.length;
+    unit = UNIT_OF[unitStr === "''" ? '"' : unitStr] ?? null;
+  }
+  return { start, end, value: parseFloat(num), unit, spaced, kind: 'linear', hasUnit: true, tolerance: true, ...(unitStr ? {} : { noLabel: true }) };
+}
+
+/** The tolerances written in a text, as tokens (their signs are left in the text). */
+function toleranceTokens(text: string): Candidate[] {
+  const out: Candidate[] = [];
+  const add = (c: Candidate) => {
+    if (c.start >= 0 && !out.some((o) => o.start < c.end && c.start < o.end)) out.push(c);
+  };
+  let m: RegExpExecArray | null;
+  TOL_PAIR.lastIndex = 0;
+  while ((m = TOL_PAIR.exec(text))) {
+    const a = text.indexOf(m[2], m.index + 1);
+    add(tolToken(text, a, m[2], m[3]));
+    const b = text.indexOf(m[5], a + m[2].length + (m[3]?.length ?? 0));
+    add(tolToken(text, b, m[5], m[6]));
+  }
+  TOL_PM.lastIndex = 0;
+  while ((m = TOL_PM.exec(text))) add(tolToken(text, m.index + m[1].length, m[2], m[3]));
+  TOL_AFTER.lastIndex = 0;
+  while ((m = TOL_AFTER.exec(text))) {
+    // a small number after a dash is a tolerance; a larger one makes a range ("11.28-11.40")
+    if (parseFloat(m[2]) < 0.25 * parseFloat(m[1])) add(tolToken(text, m.index + m[1].length, m[2], m[3]));
+    TOL_AFTER.lastIndex = m.index + m[1].length;
+  }
+  const alone = TOL_ALONE.exec(text);
+  if (alone) add(tolToken(text, text.indexOf(alone[2]), alone[2], alone[3]));
+  return out;
+}
+
+/**
+ * Words that say the number next to them is a length: "C-Z 57.2" (cold zone),
+ * "H-Z 736.6", "920.8 Heat zone #2", "Length 915", "Kapton wire leads 2000".
+ */
+const LENGTH_LABEL =
+  /(?:^|[^A-Za-z])(?:C-?Z|H-?Z|U-?Z|cold\s?zone|hot\s?zone|heat(?:ed|ing)?\s?zone|zone|o\.?a\.?l|length|lg|leads?|riser|spacer|transition|peel\s?off|strip|thickness|thk|width|height|depth|pitch|gap|spacing|offset|insertion|immersion|bend|OD|ID|L\s?=|W\s?=|H\s?=)(?![A-Za-z])/i;
+
 export interface TokenContext {
   /** Text of a real DIMENSION entity: bare numbers are lengths. */
   isDimension?: boolean;
   dimType?: TextEntity['dimType'];
   /** The custom unit's original suffix: values written with it are lengths too. */
   customSuffix?: string;
+  /** The drawing says its lengths are in a unit ("Length in mm"): its decimal numbers are lengths. */
+  unitNote?: boolean;
+  /** The text was read by OCR, where a lone digit is usually a balloon or a count. */
+  ocr?: boolean;
 }
 
 export function findLengthTokens(text: string, ctx: TokenContext = {}): LengthToken[] {
@@ -320,10 +426,24 @@ export function findLengthTokens(text: string, ctx: TokenContext = {}): LengthTo
     pos = c.end;
   }
   leftover += text.slice(pos);
+  // tolerance signs and brackets are part of a dimension
+  if (cands.some((c) => c.tolerance)) leftover = leftover.replace(/[+\-\u2212\u00b1,\u00b7;/]/g, ' ');
   const standalone = cands.length > 0 && STANDALONE_RE.test(leftover.trim());
+  const labelled = LENGTH_LABEL.test(text);
+  const accept = (c: Candidate) => {
+    if (c.hasUnit || ctx.isDimension || c.sure) return true;
+    const decimal = /\./.test(text.slice(c.start, c.end));
+    // a lone digit is a count or a balloon ("4", "2"), not a length
+    if (ctx.ocr && !ctx.unitNote && !decimal && Number.isInteger(c.value) && c.value < 10 && c.kind === 'linear') return labelled && !standalone;
+    if (standalone) return true;
+    // "Pitch 12 u": a value with a unit the tool does not know
+    if (labelled) return !/^\s[a-z\u00b5]{1,2}(?![A-Za-z])/.test(text.slice(c.end));
+    // a drawing that says "Length in mm": its decimal numbers are lengths
+    return !!ctx.unitNote && decimal;
+  };
   return cands
-    .filter((c) => c.hasUnit || standalone || ctx.isDimension)
-    .map(({ hasUnit: _h, ...t }) => {
+    .filter(accept)
+    .map(({ hasUnit: _h, sure: _s, ...t }) => {
       if (ctx.isDimension && (ctx.dimType === 'radius' || ctx.dimType === 'diameter') && t.kind === 'linear') {
         return { ...t, kind: ctx.dimType };
       }
@@ -394,12 +514,19 @@ export function isStandaloneDimension(text: string, dims: { start: number; end: 
 let dimCounter = 0;
 
 /** Finds every convertible length in the model-space text of a drawing. */
+/** The drawing says which unit its lengths are in ("Length in mm", "All dimensions in inches"). */
+export function hasUnitNote(texts: string[]): boolean {
+  return texts.some((t) => UNIT_NOTE_RE.test(t));
+}
+const UNIT_NOTE_RE = /(?:dimensions?|lengths?|units?|all|sizes?)\b[^\n]{0,20}?\b(?:in|are)\s+(mm|millimet(?:er|re)s?|cm|inch(?:es)?|in\b|feet|ft)/i;
+
 export function detectDimensions(drawing: Drawing, opts: { customSuffix?: string } = {}): Dimension[] {
   const dims: Dimension[] = [];
+  const unitNote = hasUnitNote(drawing.entities.filter((e): e is TextEntity => e.kind === 'text').map((t) => t.text));
   const visit = (entities: Entity[]) => {
     for (const e of entities) {
       if (e.kind !== 'text') continue;
-      for (const t of findLengthTokens(e.text, { isDimension: e.isDimension, dimType: e.dimType, customSuffix: opts.customSuffix })) {
+      for (const t of findLengthTokens(e.text, { isDimension: e.isDimension, dimType: e.dimType, customSuffix: opts.customSuffix, unitNote, ocr: e.ocr })) {
         dimCounter += 1;
         dims.push({ ...t, id: `d${dimCounter}`, textId: e.id, original: e.text.slice(t.start, t.end) });
       }
@@ -498,7 +625,7 @@ export function displayText(original: string, dims: Dimension[]): DisplayText {
 export function guessDimensionUnit(texts: string[], fallback: LengthUnit): LengthUnit {
   const votes: Record<LengthUnit, number> = { mm: 0, cm: 0, m: 0, in: 0, ft: 0 };
   for (const t of texts) {
-    const note = /(?:dimensions?|lengths?|units?|all)\b[^\n]{0,20}?\b(?:in|are)\s+(mm|millimet(?:er|re)s?|cm|inch(?:es)?|in\b|feet|ft)/i.exec(t);
+    const note = UNIT_NOTE_RE.exec(t);
     if (note) {
       const u = note[1].toLowerCase();
       const unit: LengthUnit = u.startsWith('mm') || u.startsWith('milli') ? 'mm' : u.startsWith('cm') ? 'cm' : u.startsWith('f') ? 'ft' : 'in';

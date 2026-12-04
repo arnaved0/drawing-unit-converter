@@ -4,3 +4,5 @@ public/vendor/
 scratch/
 *.log
 .DS_Store
+eval/out/
+__pycache__/

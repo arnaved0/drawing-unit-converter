@@ -23,6 +23,8 @@ Every dimension found is highlighted in blue and listed under **Dimensions**.
 - **Click a dimension** (on the drawing or in the list) to convert it. Click it again to undo.
 - **Convert all** converts everything; **Reset all** undoes everything.
 
+Tolerances are converted with their value (31.75(-0.05,+0.00) becomes 1.250 in(-0.002,+0.000)), and so are ranges (162.0-165.0mm), hole depths and labelled lengths like C-Z or OAL. Single digits on a scanned drawing (balloons, counts) are left alone.
+
 Converted values turn green. They are placed neatly for you: when a new value is longer than the old one, it is moved a little or made slightly smaller so it does not run into lines, arrows or other text. (You can turn this off in **Settings**. A value you move or resize yourself is never moved again.)
 
 ## 4. Fix anything that was missed
